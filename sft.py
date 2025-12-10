@@ -20,11 +20,12 @@ from torch.optim.lr_scheduler import LambdaLR
 import json
 import torch.nn as nn
 import bitsandbytes as bnb
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import AutoModelForCausalLM, AutoTokenizer, TrainerCallback
 from data import D3Dataset, SFTData, SidSFTDataset, SidItemFeatDataset, FusionSeqRecDataset, PreferenceSFTDataset, UserPreference2sidSFTDataset, TitleHistory2SidSFTDataset
 import random
 from datasets import Dataset as HFDataset
 from torch.utils.data import ConcatDataset
+import swanlab
 
 
 class TokenExtender:
@@ -105,9 +106,10 @@ def train(
     # llm hyperparams
     group_by_length: bool = False,  # faster, but produces an odd training loss curve
     freeze_LLM: bool = False,  # freeze LLM parameters, only train new token embeddings
-    # wandb params
-    wandb_project: str = "",
-    wandb_run_name: str = "",
+    # swanlab params
+    swanlab_project: str = "",
+    swanlab_run_name: str = "",
+
     resume_from_checkpoint: str = None,  # either training checkpoint or final adapter
     category: str="",
     train_from_scratch: bool = False,
@@ -115,7 +117,29 @@ def train(
     item_meta_path: str = "",
 ):
     set_seed(seed)
-    os.environ['WANDB_PROJECT'] = wandb_project
+    # os.environ['WANDB_PROJECT'] = wandb_project
+    class SwanLabCallback(TrainerCallback):
+        def __init__(self, project, run_name):
+            self.project = project
+            self.run_name = run_name
+            self.run = None
+
+        def on_train_begin(self, args, state, control, **kwargs):
+            # 只在主进程记录
+            if state.is_world_process_zero:
+                self.run = swanlab.init(
+                    project=self.project,
+                    experiment_name=self.run_name
+                )
+
+        def on_log(self, args, state, control, logs=None, **kwargs):
+            if state.is_world_process_zero and logs is not None:
+                swanlab.log(logs, step=state.global_step)
+
+        def on_train_end(self, args, state, control, **kwargs):
+            if state.is_world_process_zero:
+                swanlab.finish()
+
     category_dict = {"Industrial_and_Scientific": "industrial and scientific items", "Office_Products": "office products", "Toys_and_Games": "toys and games", "Sports": "sports and outdoors", "Books": "books"}
     print(category)
     category = category_dict[category]
@@ -230,7 +254,7 @@ def train(
         eval_dataset=hf_val_dataset,
         args=transformers.TrainingArguments(
             # deepspeed=deepspeed,
-            run_name=wandb_run_name,
+            run_name=swanlab_run_name,
             per_device_train_batch_size=micro_batch_size,
             per_device_eval_batch_size=micro_batch_size,
             gradient_accumulation_steps=gradient_accumulation_steps,
@@ -249,12 +273,20 @@ def train(
             load_best_model_at_end=True,
             ddp_find_unused_parameters=False if ddp else None,
             group_by_length=group_by_length,
-            report_to=None,
+            report_to=[],
         ),
         data_collator=transformers.DataCollatorForSeq2Seq(
             tokenizer, pad_to_multiple_of=8, return_tensors="pt", padding=True
         ),
-        callbacks = [EarlyStoppingCallback(early_stopping_patience=3)],
+        # callbacks = [EarlyStoppingCallback(early_stopping_patience=3)],
+        callbacks = [
+            EarlyStoppingCallback(early_stopping_patience=3),
+            SwanLabCallback(
+                project=swanlab_project,
+                run_name=swanlab_run_name
+            )
+        ],
+
         # optimizers=(optimizer, lr_scheduler) 
     )
     model.config.use_cache = False
