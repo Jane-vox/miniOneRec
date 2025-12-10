@@ -453,7 +453,7 @@ def process_dataset_recursive(args, metadata, reviews, start_timestamp, end_time
     
     print(f"After filtering: {len(user_counts)} users, {len(item_counts)} items, {len(filtered_reviews)} reviews")
     
-    # Check if we need to expand time range (like json2csv)
+    # 时间窗口调整
     if args.st_year > 1996 and len(item_counts) < 3000:
         print(f"Items count {len(item_counts)} < 3000, expanding time range...")
         args.st_year -= 1
