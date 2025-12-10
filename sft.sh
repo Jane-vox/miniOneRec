@@ -1,5 +1,6 @@
 export NCCL_IB_DISABLE=1        # 完全禁用 IB/RoCE
 export WANDB_DISABLED=true      # 彻底关闭 wandb（必须加）
+export SWANLAB_API_KEY=CJQosvPXZWJC0qMHCKfwU
 
 # Office_Products, Industrial_and_Scientific
 for category in "Industrial_and_Scientific"; do
@@ -12,8 +13,8 @@ for category in "Industrial_and_Scientific"; do
     torchrun --nproc_per_node 2 \
             sft.py \
             --base_model ./models/Qwen2.5-1.5B-Instruct \
-            --batch_size 1024 \
-            --micro_batch_size 16 \
+            --batch_size 128 \
+            --micro_batch_size 4 \
             --train_file ${train_file} \
             --eval_file ${eval_file} \
             --output_dir output_dir/sft_output/${category} \
